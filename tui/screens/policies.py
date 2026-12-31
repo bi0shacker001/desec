@@ -90,8 +90,8 @@ class AddPolicyModal(ModalScreen[dict | None]):
                 # Default to "any domain" — prompts user to create the required default first
                 yield Select(options=domain_opts, id="domain-select", value="")
 
-                yield Label("Subname  [dim](leave blank = all subnames)[/]")
-                yield Input(placeholder="e.g. _acme-challenge", id="subname-input")
+                yield Label("Subname  [dim](@ = apex, blank = all subnames)[/]")
+                yield Input(placeholder="e.g. @ or _acme-challenge", id="subname-input")
 
                 yield Label("Record type")
                 yield Select(options=type_opts, id="type-select", value="")

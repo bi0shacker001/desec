@@ -122,6 +122,35 @@ class InstalledTests(unittest.TestCase):
             {"domain": "fixture.invalid", "subname": "host", "type": "AAAA", "perm_write": True},
         ])
 
+    def test_apex_policy_never_becomes_wildcard(self):
+        token = {"id": "fixture-created", "name": "fixture-apex", "token": "synthetic-new-token"}
+        for apex in ("", "@"):
+            with self.subTest(apex=apex):
+                self.server.requests.clear()
+                self.server.responses[:] = [(201, token), (201, {}), (201, {}), (201, {})]
+                api.provision_ddns_token(TOKEN, "fixture-apex", "fixture.invalid", apex, None, None)
+                policies = [request[3] for request in self.server.requests[1:]]
+                self.assertEqual(policies, [
+                    {"domain": None, "subname": None, "type": None, "perm_write": False},
+                    {"domain": "fixture.invalid", "subname": "", "type": "A", "perm_write": True},
+                    {"domain": "fixture.invalid", "subname": "", "type": "AAAA", "perm_write": True},
+                ])
+        self.assertEqual(api._acme_subname("@"), "_acme-challenge")
+
+    def test_apex_rrset_uses_empty_payload_and_at_endpoint(self):
+        payload = {"subname": "", "type": "A", "ttl": 300, "records": ["192.0.2.5"]}
+        for apex in ("", "@"):
+            with self.subTest(apex=apex):
+                self.server.requests.clear()
+                self.server.responses[:] = [(409, {}), (200, payload), (200, {})]
+                api.upsert_rrset(TOKEN, "fixture.invalid", apex, "A", 300, ["192.0.2.5"])
+                api.delete_rrset(TOKEN, "fixture.invalid", apex, "A")
+                self.assertEqual(self.server.requests, [
+                    ("POST", "/api/v1/domains/fixture.invalid/rrsets/", f"Token {TOKEN}", payload),
+                    ("PATCH", "/api/v1/domains/fixture.invalid/rrsets/@/A/", f"Token {TOKEN}", {"ttl": 300, "records": ["192.0.2.5"]}),
+                    ("DELETE", "/api/v1/domains/fixture.invalid/rrsets/@/A/", f"Token {TOKEN}", None),
+                ])
+
     def test_token_rejection(self):
         with self.assertRaises(httpx.HTTPStatusError) as error:
             api.list_tokens("invalid-synthetic-token")

@@ -257,7 +257,7 @@ def create_policy(
     """
     payload = {
         "domain": domain or None,
-        "subname": subname or None,
+        "subname": "" if subname == "@" else subname,
         "type": rtype or None,
         "perm_write": perm_write,
     }
@@ -433,7 +433,7 @@ def create_rrset(
       httpx.HTTPStatusError — 409 Conflict if RRset already exists
     """
     payload = {
-        "subname": subname,
+        "subname": "" if subname == "@" else subname,
         "type": rtype,
         "ttl": ttl,
         "records": records,
@@ -472,7 +472,7 @@ def update_rrset(
     """
     payload = {"ttl": ttl, "records": records}
     r = httpx.patch(
-        f"{get_api_base()}/domains/{domain}/rrsets/{subname}/{rtype}/",
+        f"{get_api_base()}/domains/{domain}/rrsets/{subname or '@'}/{rtype}/",
         headers=api_headers(token),
         json=payload,
         timeout=10,
@@ -495,7 +495,7 @@ def delete_rrset(token: str, domain: str, subname: str, rtype: str) -> None:
       httpx.HTTPStatusError — on API error
     """
     r = httpx.delete(
-        f"{get_api_base()}/domains/{domain}/rrsets/{subname}/{rtype}/",
+        f"{get_api_base()}/domains/{domain}/rrsets/{subname or '@'}/{rtype}/",
         headers=api_headers(token),
         timeout=10,
     )
@@ -561,7 +561,7 @@ def _acme_subname(subname: str) -> str:
     Returns:
       str — the full _acme-challenge label to use as the RRset subname
     """
-    return f"_acme-challenge.{subname}" if subname else "_acme-challenge"
+    return f"_acme-challenge.{subname}" if subname and subname != "@" else "_acme-challenge"
 
 
 def provision_ddns_token(
@@ -627,8 +627,8 @@ def provision_ddns_token(
     # Step 4: Grant write access to A and AAAA records for this specific hostname.
     # We grant both A and AAAA regardless of which initial values were provided —
     # the DDNS client needs to be able to update both address families over time.
-    create_policy(master_token, tok_id, domain, subname or None, "A",    perm_write=True)
-    create_policy(master_token, tok_id, domain, subname or None, "AAAA", perm_write=True)
+    create_policy(master_token, tok_id, domain, subname, "A",    perm_write=True)
+    create_policy(master_token, tok_id, domain, subname, "AAAA", perm_write=True)
 
     return tok
 
