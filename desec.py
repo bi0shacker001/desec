@@ -499,7 +499,7 @@ def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
 # Entry point
 # ──────────────────────────────────────────────────────────────────────────────
 
-if __name__ == "__main__":
+def main() -> None:
     # Build the argument parser and parse command-line arguments
     _parser = _build_cli_parser()
     _args = _parser.parse_args()
@@ -544,3 +544,7 @@ if __name__ == "__main__":
             # Any other unexpected error
             print(f"Error: {_e}", file=sys.stderr)
             sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

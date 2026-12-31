@@ -1,0 +1,90 @@
+name: Qualify and release installed deSEC packages
+on:
+  push:
+    branches: [develop, unstable, testing, stable]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install build twine
+      - run: python -m build && python -m twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desec-dist
+          path: dist/*
+          if-no-files-found: error
+  qualify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+      - uses: actions/download-artifact@v4
+        with:
+          name: desec-dist
+          path: dist
+      - name: Install actual distribution and test clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheel=(dist/*.whl)
+          test "${#wheel[@]}" -eq 1
+          python -m pip install "${wheel[0]}[gui]"
+          python -m pip check
+          # Python isolated mode excludes the checkout from the import path.
+          python -I -m unittest discover -v -s tests
+  publish:
+    needs: [build, qualify]
+    if: github.server_url == 'https://github.com' && github.event_name == 'push' && (github.ref_name == 'unstable' || github.ref_name == 'testing' || github.ref_name == 'stable')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: desec-dist
+          path: dist
+      - name: Publish qualified immutable wheel and sdist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SERVER_URL" = https://github.com
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)" = "$GITHUB_SHA"
+          version="$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml)"
+          test -n "$version"
+          tag="v$version"
+          options=()
+          case "$GITHUB_REF_NAME" in
+            unstable|testing) tag="$tag-$GITHUB_REF_NAME"; options+=(--prerelease) ;;
+            stable) ;;
+            *) exit 1 ;;
+          esac
+          test -z "$(git ls-remote origin "refs/tags/$tag")"
+          cd dist
+          assets=("desec-$version-py3-none-any.whl" "desec-$version.tar.gz")
+          for file in "${assets[@]}"; do test -s "$file"; done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$tag" "${assets[@]}" SHA256SUMS --target "$GITHUB_SHA" --title "$tag" --notes "Qualified Python distribution from $GITHUB_REF_NAME at $GITHUB_SHA; installed-wheel and loopback HTTP, Textual and Qt smoke checks on Linux, Windows and macOS." "${options[@]}"
+          test "$(git ls-remote origin "refs/tags/$tag" | cut -f1)" = "$GITHUB_SHA"

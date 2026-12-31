@@ -34,4 +34,6 @@ desec = "desec:main"
 # Only include the desec.py entrypoint and the code packages.
 # old/ is excluded from the installed package (it's the retired Flet GUI).
 packages = ["core", "tui", "gui"]
-include = ["desec.py"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"desec.py" = "desec.py"
